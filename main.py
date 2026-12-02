@@ -1,66 +1,88 @@
-#!/usr/bin/env python3
-"""The Most Honest Warning Label for Humans -- one-line entry for make.fun.
+"""Most honest warning label for humans, as a make.fun one-line entry.
 
-The bounty asks for a single short line: the most honest warning label
-for humans, as if people shipped with one. This program holds that line
-and writes it, on its own, into entry.txt under the directory the grader
-provides through MAKEFUN_OUTPUT_DIR (/output when the variable is absent).
-
-Pure Python standard library. Nothing is imported beyond os and sys.
+This script is the whole submission: run it and it drops the warning
+label into entry.txt. Run it with --check and it only validates the
+line, writing nothing. Standard library only, no third-party packages.
 """
 
 import os
 import sys
 
-LINE = "Warning: runs on caffeine, feelings, and Wi-Fi; do not shake, unplug, or ask to work before coffee."
-
-MAX_LEN = 140
-
-
-def reject(why):
-    print("entry rejected: " + why, file=sys.stderr)
-    return 1
+SETTINGS = {
+    "line": "Warning: runs on caffeine, feelings, and Wi-Fi; do not shake, unplug, or ask to work before coffee.",
+    "max_chars": 140,
+    "fallback_dir": "/output",
+    "filename": "entry.txt",
+}
 
 
-def good(line):
-    if not line:
-        return "the line is empty"
-    if line != line.strip():
-        return "stray space at an end of the line"
-    if "\n" in line or "\r" in line:
-        return "the line spans more than one line"
-    if len(line) > MAX_LEN:
-        return "the line is %d characters, over the %d limit" % (len(line), MAX_LEN)
+def line_shape_ok(line):
+    """Return a list of rule breaks; empty means the line is submittable."""
+    breaks = []
+    if line == "":
+        breaks.append("empty line")
+    if line.strip() != line:
+        breaks.append("stray whitespace at an end")
+    if any(ch in line for ch in ("\n", "\r")):
+        breaks.append("more than one line")
+    if "\t" in line:
+        breaks.append("contains a tab character")
+    if len(line) > SETTINGS["max_chars"]:
+        breaks.append("too long: %d chars (max %d)"
+                      % (len(line), SETTINGS["max_chars"]))
     if not line.endswith("."):
-        return "the line does not end with a full stop"
-    return ""
+        breaks.append("must end with a full stop")
+    return breaks
 
 
-def main(argv):
-    if argv == ["--check"]:
-        problem = good(LINE)
-        if problem:
-            return reject(problem)
-        print("line OK: %d characters, one line, ends with a period" % len(LINE))
-        return 0
-    if argv:
-        return reject("unknown arguments: " + " ".join(argv))
-    problem = good(LINE)
-    if problem:
-        return reject(problem)
-    folder = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+def target_folder():
+    """Output folder from the environment, falling back to /output."""
+    chosen = os.environ.get("MAKEFUN_OUTPUT_DIR", "")
+    if chosen.strip():
+        return chosen
+    return SETTINGS["fallback_dir"]
+
+
+def emit_line():
+    """Write the label to entry.txt and prove the file holds it exactly."""
+    line = SETTINGS["line"]
+    breaks = line_shape_ok(line)
+    if breaks:
+        for problem in breaks:
+            print("cannot write: " + problem, file=sys.stderr)
+        return 1
+    folder = target_folder()
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, "entry.txt")
-    data = LINE.encode("utf-8")
-    with open(path, "wb") as handle:
-        handle.write(data)
-    with open(path, "rb") as handle:
-        back = handle.read()
-    if back != data:
-        return reject("what came back from disk is not what was written")
-    print("%d bytes written to %s" % (len(data), path))
+    target = os.path.join(folder, SETTINGS["filename"])
+    with open(target, "w", encoding="utf-8", newline="") as out:
+        out.write(line)
+    with open(target, encoding="utf-8") as back:
+        saved = back.read()
+    if saved != line:
+        print("cannot trust entry.txt: content differs after writing",
+              file=sys.stderr)
+        return 1
+    print("entry.txt written: %d characters" % len(line))
     return 0
 
 
+def self_test():
+    """Check the label against the bounty rules without writing a file."""
+    breaks = line_shape_ok(SETTINGS["line"])
+    if breaks:
+        for problem in breaks:
+            print("check failed: " + problem, file=sys.stderr)
+        return 1
+    print("line OK: %d characters, single line, ends with a period"
+          % len(SETTINGS["line"]))
+    return 0
+
+
+def entrypoint(args):
+    if args and args[0] == "--check":
+        return self_test()
+    return emit_line()
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(entrypoint(sys.argv[1:]))
